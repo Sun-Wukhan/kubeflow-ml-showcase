@@ -1,0 +1,136 @@
+{
+  "data_source": "https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv",
+  "rows": 7043,
+  "churn_rate": 0.2653698707936959,
+  "test_size": 1409,
+  "train_size": 5634,
+  "main_model": "lightgbm",
+  "scale_pos_weight": 2.768561872909699,
+  "models": {
+    "logistic_regression": {
+      "roc_auc": 0.8412978893797307,
+      "pr_auc": 0.6325780038908728,
+      "f1": 0.6136125654450262,
+      "accuracy": 0.7381121362668559,
+      "confusion_matrix": [
+        [
+          747,
+          288
+        ],
+        [
+          81,
+          293
+        ]
+      ],
+      "cv_roc_auc_mean": 0.8459495012172488,
+      "cv_roc_auc_std": 0.012378974419374121
+    },
+    "lightgbm": {
+      "roc_auc": 0.8324369009791005,
+      "pr_auc": 0.6410147773551721,
+      "f1": 0.6200676437429538,
+      "accuracy": 0.7608232789212207,
+      "confusion_matrix": [
+        [
+          797,
+          238
+        ],
+        [
+          99,
+          275
+        ]
+      ],
+      "cv_roc_auc_mean": 0.8362489235479158,
+      "cv_roc_auc_std": 0.009319871739293783
+    }
+  },
+  "calibration": {
+    "mean_predicted": [
+      0.026464535069325383,
+      0.1460430292774919,
+      0.2563347534216285,
+      0.3494709230747362,
+      0.4547419438938466,
+      0.550020448540845,
+      0.6423068876655715,
+      0.746689733228089,
+      0.847998717688412,
+      0.941954680255295
+    ],
+    "fraction_positive": [
+      0.047619047619047616,
+      0.13178294573643412,
+      0.19318181818181818,
+      0.26506024096385544,
+      0.2535211267605634,
+      0.40229885057471265,
+      0.3465346534653465,
+      0.48717948717948717,
+      0.6692913385826772,
+      0.7777777777777778
+    ],
+    "brier_score": 0.15946025807849146
+  },
+  "top_permutation_features": [
+    {
+      "feature": "cat__InternetService_Fiber optic",
+      "importance": 0.0807659717378388
+    },
+    {
+      "feature": "num__tenure",
+      "importance": 0.07110646102973464
+    },
+    {
+      "feature": "cat__Dependents_Yes",
+      "importance": 0.01549897956547579
+    },
+    {
+      "feature": "cat__PhoneService_No",
+      "importance": 0.004789325479862616
+    },
+    {
+      "feature": "num__TotalCharges",
+      "importance": 0.004660931566302473
+    },
+    {
+      "feature": "num__MonthlyCharges",
+      "importance": 0.0041742230489034025
+    },
+    {
+      "feature": "cat__MultipleLines_No phone service",
+      "importance": 0.0038474256632825333
+    },
+    {
+      "feature": "cat__Dependents_No",
+      "importance": 0.0037071482084270356
+    },
+    {
+      "feature": "cat__InternetService_No",
+      "importance": 0.003194347567749123
+    },
+    {
+      "feature": "num__SeniorCitizen",
+      "importance": 0.0015590689503733879
+    },
+    {
+      "feature": "cat__MultipleLines_Yes",
+      "importance": 0.001017076132165684
+    },
+    {
+      "feature": "cat__InternetService_DSL",
+      "importance": 0.000730837789661365
+    },
+    {
+      "feature": "cat__gender_Female",
+      "importance": 0.0006740034617272794
+    },
+    {
+      "feature": "cat__gender_Male",
+      "importance": 9.89433981761545e-05
+    },
+    {
+      "feature": "cat__Partner_Yes",
+      "importance": 4.4692448784600104e-05
+    }
+  ]
+}

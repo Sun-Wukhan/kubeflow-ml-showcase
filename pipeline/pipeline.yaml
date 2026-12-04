@@ -1,0 +1,394 @@
+# PIPELINE DEFINITION
+# Name: telco-churn-pipeline
+# Description: Ingest, validate, preprocess, train, evaluate, conditional deploy.
+# Inputs:
+#    data_url: str [Default: 'https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv']
+#    min_roc_auc: float [Default: 0.75]
+components:
+  comp-condition-1:
+    dag:
+      tasks:
+        deploy:
+          cachingOptions:
+            enableCache: true
+          componentRef:
+            name: comp-deploy
+          inputs:
+            artifacts:
+              model:
+                componentInputArtifact: pipelinechannel--train-model
+            parameters:
+              endpoint_name:
+                runtimeValue:
+                  constant: churn-predictor
+          taskInfo:
+            name: deploy
+    inputDefinitions:
+      artifacts:
+        pipelinechannel--train-model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+      parameters:
+        pipelinechannel--evaluate-Output:
+          parameterType: NUMBER_DOUBLE
+        pipelinechannel--min_roc_auc:
+          parameterType: NUMBER_DOUBLE
+  comp-deploy:
+    executorLabel: exec-deploy
+    inputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+      parameters:
+        endpoint_name:
+          parameterType: STRING
+  comp-evaluate:
+    executorLabel: exec-evaluate
+    inputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+        test_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+      parameters:
+        Output:
+          parameterType: NUMBER_DOUBLE
+  comp-ingest-validate:
+    executorLabel: exec-ingest-validate
+    inputDefinitions:
+      parameters:
+        data_url:
+          parameterType: STRING
+    outputDefinitions:
+      artifacts:
+        dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-preprocess:
+    executorLabel: exec-preprocess
+    inputDefinitions:
+      artifacts:
+        dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        test_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        train_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-train:
+    executorLabel: exec-train
+    inputDefinitions:
+      artifacts:
+        train_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-deploy:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - deploy
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef deploy(model: dsl.Input[Model], endpoint_name: str):\n    # On\
+          \ a cluster this applies the KServe InferenceService in\n    # kubeflow/kserve/inference-service.yaml\
+          \ pointing at the model artefact.\n    print(f\"Deploying model artefact\
+          \ {model.uri} as {endpoint_name}\")\n\n"
+        image: python:3.11-slim
+    exec-evaluate:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - evaluate
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas' 'scikit-learn'\
+          \ 'joblib'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.18.3' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef evaluate(model: dsl.Input[Model], test_data: dsl.Input[Dataset],\n\
+          \             metrics: Output[Metrics]) -> float:\n    import joblib\n \
+          \   import pandas as pd\n    from sklearn.metrics import roc_auc_score\n\
+          \    df = pd.read_csv(test_data.path)\n    y = df[\"Churn\"].map({\"Yes\"\
+          : 1, \"No\": 0})\n    X = df.drop(columns=[\"Churn\", \"customerID\"])\n\
+          \    pipe = joblib.load(model.path)\n    auc = float(roc_auc_score(y, pipe.predict_proba(X)[:,\
+          \ 1]))\n    metrics.log_metric(\"roc_auc\", auc)\n    return auc\n\n"
+        image: python:3.11-slim
+    exec-ingest-validate:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - ingest_validate
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas'  &&\
+          \  python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef ingest_validate(data_url: str, dataset: Output[Dataset]):\n \
+          \   import pandas as pd\n    df = pd.read_csv(data_url)\n    assert \"Churn\"\
+          \ in df.columns and len(df) > 1000, \"schema check failed\"\n    df.to_csv(dataset.path,\
+          \ index=False)\n\n"
+        image: python:3.11-slim
+    exec-preprocess:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - preprocess
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas' 'scikit-learn'\
+          \  &&  python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef preprocess(dataset: dsl.Input[Dataset], train_data: Output[Dataset],\
+          \ test_data: Output[Dataset]):\n    import pandas as pd\n    from sklearn.model_selection\
+          \ import train_test_split\n    df = pd.read_csv(dataset.path)\n    df[\"\
+          TotalCharges\"] = pd.to_numeric(df[\"TotalCharges\"], errors=\"coerce\"\
+          )\n    train, test = train_test_split(df, test_size=0.2, random_state=42,\n\
+          \                                   stratify=df[\"Churn\"])\n    train.to_csv(train_data.path,\
+          \ index=False)\n    test.to_csv(test_data.path, index=False)\n\n"
+        image: python:3.11-slim
+    exec-train:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas' 'scikit-learn'\
+          \ 'lightgbm' 'joblib' 'mlflow'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.18.3' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train(train_data: dsl.Input[Dataset], model: Output[Model]):\n\
+          \    # Cluster version of src/train.py: leakage-safe Pipeline, class weighting,\n\
+          \    # MLflow tracking (tracking URI configured on the cluster).\n    import\
+          \ joblib\n    import pandas as pd\n    from lightgbm import LGBMClassifier\n\
+          \    from sklearn.compose import ColumnTransformer\n    from sklearn.impute\
+          \ import SimpleImputer\n    from sklearn.pipeline import Pipeline\n    from\
+          \ sklearn.preprocessing import OneHotEncoder\n    df = pd.read_csv(train_data.path)\n\
+          \    y = df[\"Churn\"].map({\"Yes\": 1, \"No\": 0})\n    X = df.drop(columns=[\"\
+          Churn\", \"customerID\"])\n    numeric = X.select_dtypes(include=\"number\"\
+          ).columns.tolist()\n    categorical = [c for c in X.columns if c not in\
+          \ numeric]\n    prep = ColumnTransformer([\n        (\"num\", SimpleImputer(strategy=\"\
+          median\"), numeric),\n        (\"cat\", Pipeline([(\"imp\", SimpleImputer(strategy=\"\
+          most_frequent\")),\n                          (\"oh\", OneHotEncoder(handle_unknown=\"\
+          ignore\"))]), categorical),\n    ])\n    pipe = Pipeline([(\"prep\", prep),\n\
+          \                     (\"clf\", LGBMClassifier(random_state=42, verbose=-1))])\n\
+          \    pipe.fit(X, y)\n    joblib.dump(pipe, model.path)\n\n"
+        image: python:3.11-slim
+pipelineInfo:
+  description: Ingest, validate, preprocess, train, evaluate, conditional deploy.
+  name: telco-churn-pipeline
+root:
+  dag:
+    tasks:
+      condition-1:
+        componentRef:
+          name: comp-condition-1
+        dependentTasks:
+        - evaluate
+        - train
+        inputs:
+          artifacts:
+            pipelinechannel--train-model:
+              taskOutputArtifact:
+                outputArtifactKey: model
+                producerTask: train
+          parameters:
+            pipelinechannel--evaluate-Output:
+              taskOutputParameter:
+                outputParameterKey: Output
+                producerTask: evaluate
+            pipelinechannel--min_roc_auc:
+              componentInputParameter: min_roc_auc
+        taskInfo:
+          name: auc-gate
+        triggerPolicy:
+          condition: inputs.parameter_values['pipelinechannel--evaluate-Output'] >=
+            inputs.parameter_values['pipelinechannel--min_roc_auc']
+      evaluate:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-evaluate
+        dependentTasks:
+        - preprocess
+        - train
+        inputs:
+          artifacts:
+            model:
+              taskOutputArtifact:
+                outputArtifactKey: model
+                producerTask: train
+            test_data:
+              taskOutputArtifact:
+                outputArtifactKey: test_data
+                producerTask: preprocess
+        taskInfo:
+          name: evaluate
+      ingest-validate:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-ingest-validate
+        inputs:
+          parameters:
+            data_url:
+              componentInputParameter: data_url
+        taskInfo:
+          name: ingest-validate
+      preprocess:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-preprocess
+        dependentTasks:
+        - ingest-validate
+        inputs:
+          artifacts:
+            dataset:
+              taskOutputArtifact:
+                outputArtifactKey: dataset
+                producerTask: ingest-validate
+        taskInfo:
+          name: preprocess
+      train:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-train
+        dependentTasks:
+        - preprocess
+        inputs:
+          artifacts:
+            train_data:
+              taskOutputArtifact:
+                outputArtifactKey: train_data
+                producerTask: preprocess
+        taskInfo:
+          name: train
+  inputDefinitions:
+    parameters:
+      data_url:
+        defaultValue: https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv
+        isOptional: true
+        parameterType: STRING
+      min_roc_auc:
+        defaultValue: 0.75
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.3

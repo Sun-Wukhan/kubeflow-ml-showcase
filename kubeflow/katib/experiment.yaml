@@ -1,0 +1,58 @@
+apiVersion: kubeflow.org/v1beta1
+kind: Experiment
+metadata:
+  name: churn-lightgbm-tuning
+  namespace: kubeflow
+spec:
+  objective:
+    type: maximize
+    goal: 0.85
+    objectiveMetricName: roc-auc
+  algorithm:
+    algorithmName: random
+  parallelTrialCount: 3
+  maxTrialCount: 12
+  maxFailedTrialCount: 3
+  parameters:
+    - name: learning_rate
+      parameterType: double
+      feasibleSpace:
+        min: "0.01"
+        max: "0.2"
+    - name: num_leaves
+      parameterType: int
+      feasibleSpace:
+        min: "15"
+        max: "63"
+    - name: n_estimators
+      parameterType: int
+      feasibleSpace:
+        min: "100"
+        max: "500"
+  trialTemplate:
+    primaryContainerName: training-container
+    trialParameters:
+      - name: learningRate
+        description: LightGBM learning rate
+        reference: learning_rate
+      - name: numLeaves
+        description: LightGBM num_leaves
+        reference: num_leaves
+      - name: nEstimators
+        description: LightGBM n_estimators
+        reference: n_estimators
+    podTemplate:
+      spec:
+        containers:
+          - name: training-container
+            image: python:3.11-slim
+            command:
+              - python
+              - src/train.py
+              - --learning-rate
+              - ${trialParameters.learningRate}
+              - --num-leaves
+              - ${trialParameters.numLeaves}
+              - --n-estimators
+              - ${trialParameters.nEstimators}
+        restartPolicy: Never

@@ -1,0 +1,28 @@
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: churn-predictor
+  namespace: kubeflow
+  annotations:
+    serving.kserve.io/deploymentMode: Serverless
+spec:
+  predictor:
+    model:
+      modelFormat:
+        name: sklearn
+      storageUri: pvc://churn-models/lightgbm
+      resources:
+        requests:
+          cpu: "500m"
+          memory: 1Gi
+        limits:
+          cpu: "1"
+          memory: 2Gi
+  traffic:
+    - tag: latest
+      revisionName: churn-predictor-predictor-default-00002
+      percent: 90
+    - tag: canary
+      revisionName: churn-predictor-predictor-default-00003
+      percent: 10
+      latestRevision: true
